@@ -1,8 +1,8 @@
 (() => {
   // data.js
   var COURSE_META = {
-    title: "Management pr\xE9dictif de projet",
-    subtitle: "Partie 1 \u2014 Du management pr\xE9dictif au management agile",
+    title: "Partie 1 : Management pr\xE9dictif de projet",
+    subtitle: "Module : Project Management",
     institution: "IHEC Carthage",
     author: "M. Sofien MELKI et M. Slim MESFAR",
     year: "2026-2027"
