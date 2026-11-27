@@ -5,7 +5,7 @@
     subtitle: "Partie 1 \u2014 Du management pr\xE9dictif au management agile",
     institution: "IHEC Carthage",
     author: "M. Sofien MELKI et M. Slim MESFAR",
-    year: "2025-2026"
+    year: "2026-2027"
   };
   var GLOSSARY = [
     { term: "Projet", def: "Action entreprise, temporaire, d\xE9cid\xE9e pour cr\xE9er un produit, un service ou un r\xE9sultat unique (PMBOK). Il a un d\xE9but et une fin, et le r\xE9sultat s'obtient par \xE9laboration progressive." },
