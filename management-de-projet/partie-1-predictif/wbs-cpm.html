@@ -1,0 +1,517 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>WBS, Gantt et CPM</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Concept : un plan de chantier animé. Le réseau reste fixe, les valeurs apparaissent une à une,
+   la couleur dit la phase : bleu = passe aller, orange = passe retour, vert = marges, rouge = chemin critique. */
+:root{
+  --bg:#F2F5F7; --surface:#FFFFFF; --ink:#13202A; --muted:#566874; --line:#D3DBE1; --soft:#E8EDF1;
+  --fwd:#1B5FC1; --fwd-soft:#DCE9FA; --bwd:#B25400; --bwd-soft:#FBE5CF; --mrg:#0B7664; --mrg-soft:#D3EFE8;
+  --plan:#6A45C2; --plan-soft:#E8E0F8; --crit:#C22B2B; --crit-soft:#FADBDB; --hi:var(--fwd); --hi-soft:var(--fwd-soft);
+  --display:'Bricolage Grotesque','Segoe UI',system-ui,sans-serif; --body:'IBM Plex Sans','Segoe UI',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0E161D; --surface:#16232E; --ink:#E7EEF3; --muted:#93A6B4; --line:#2B3D4B; --soft:#1D2D3A;
+  --fwd:#6AA8FF; --fwd-soft:#17345A; --bwd:#F3A150; --bwd-soft:#45290E; --mrg:#4FCDB3; --mrg-soft:#103B34;
+  --plan:#B9A0FF; --plan-soft:#2C2250; --crit:#FF7C74; --crit-soft:#4B1C1C; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0E161D; --surface:#16232E; --ink:#E7EEF3; --muted:#93A6B4; --line:#2B3D4B; --soft:#1D2D3A;
+  --fwd:#6AA8FF; --fwd-soft:#17345A; --bwd:#F3A150; --bwd-soft:#45290E; --mrg:#4FCDB3; --mrg-soft:#103B34;
+  --plan:#B9A0FF; --plan-soft:#2C2250; --crit:#FF7C74; --crit-soft:#4B1C1C; color-scheme:dark;}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--body);padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1360px;margin:0 auto;display:grid;gap:18px}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:flex-end;justify-content:space-between}
+h1{font:700 clamp(26px,3.4vw,38px)/1.05 var(--display);margin:0;letter-spacing:-.02em;text-wrap:balance}
+.sub{color:var(--muted);margin:6px 0 0;max-width:62ch}
+.mode{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:7px 14px 7px 10px;cursor:pointer;font-weight:500}
+.mode input{position:absolute;opacity:0;pointer-events:none}
+.sw{width:38px;height:22px;border-radius:999px;background:var(--line);position:relative;transition:background .2s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);transition:transform .2s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.mode input:checked+.sw{background:var(--fwd)} .mode input:checked+.sw::after{transform:translateX(16px)}
+.mode input:focus-visible+.sw{outline:3px solid var(--fwd);outline-offset:2px}
+/* progression */
+.prog{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.bar{display:flex;gap:10px}
+.grp{display:flex;flex-direction:column;gap:5px;min-width:0}
+.ticks{display:flex;gap:2px}
+.tick{flex:1;height:14px;min-width:0;padding:0;border:0;border-radius:3px;background:var(--soft);cursor:pointer;transition:background .25s,transform .2s}
+.tick:hover:not(:disabled){transform:scaleY(1.35)}
+.tick:disabled{cursor:not-allowed;opacity:.5}
+.tick.seen{background:var(--c)} .tick.cur{background:var(--c);box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--c)}
+.tick:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.grp:last-child{position:relative}.grp:last-child .glabel{position:absolute;right:0;top:19px;overflow:visible}
+.glabel{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* scène */
+.stage{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:1120px){.stage{grid-template-columns:minmax(0,1fr) 400px;align-items:start}.card{position:sticky;top:16px}}
+.board{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+.board svg{display:none;width:100%;min-width:780px;height:auto}.board svg.on{display:block;animation:vin .45s ease-out}@keyframes vin{from{opacity:0}to{opacity:1}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;display:grid;gap:12px;border-top:5px solid var(--hi)}
+.kick{display:flex;justify-content:space-between;gap:8px;font:600 12px var(--body);letter-spacing:.07em;text-transform:uppercase;color:var(--hi)}
+.card h2{font:700 22px/1.15 var(--display);margin:0;letter-spacing:-.01em}
+.rule{background:var(--hi-soft);border-radius:8px;padding:9px 12px;font-weight:500}
+.rule b{color:var(--hi)}
+.txt p{margin:0 0 8px} .txt{min-height:80px}
+.f{font:500 13.5px/1.5 var(--mono);background:var(--soft);border-radius:8px;padding:10px 12px;display:grid;gap:4px;overflow-x:auto}
+.f div{white-space:normal}
+.f b,.txt b{font-weight:600}
+.num{font-family:var(--mono);color:var(--hi)}
+.mean{border-left:3px solid var(--hi);padding:2px 0 2px 10px;color:var(--muted)}
+.ask{display:grid;gap:10px}
+.ask .q{font-size:16px;font-weight:500}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input[type=number]{width:110px;font:600 18px var(--mono);padding:8px 10px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=number]:focus{outline:none;border-color:var(--hi)}
+.fb{min-height:22px;font-weight:500} .fb.ok{color:var(--mrg)} .fb.ko{color:var(--crit)}
+button{font:600 14px var(--body);border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 14px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)} button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible{outline:3px solid var(--hi);outline-offset:2px}
+.primary{background:var(--hi);border-color:var(--hi);color:var(--surface)} .primary:hover:not(:disabled){border-color:var(--hi);filter:brightness(1.08)}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:10px;border-top:1px solid var(--line)}
+.ctrl select{font:500 14px var(--body);padding:8px 8px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.sp{flex:1}
+dl.def{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}
+dl.def dt{font:600 13px var(--mono);padding:1px 8px;border-radius:5px;height:fit-content}
+dl.def dd{margin:0;font-size:14px}
+.bigf{display:grid;gap:10px}.bigf div{font:600 clamp(15px,1.55vw,20px)/1.3 var(--mono);background:var(--hi-soft);border-radius:10px;padding:12px 14px;overflow-x:auto}.bigf small{display:block;font:500 13px var(--body);color:var(--muted);margin-top:2px}.bigf b{color:var(--hi)}
+.t-p{background:var(--plan-soft);color:var(--plan)} .t-f{background:var(--fwd-soft);color:var(--fwd)} .t-b{background:var(--bwd-soft);color:var(--bwd)} .t-m{background:var(--mrg-soft);color:var(--mrg)}
+/* SVG */
+.edge,.node{transition:opacity .5s}.edge.hide,.node.hide{opacity:0}.node.hide{pointer-events:none}
+tr.pend td{opacity:.35}
+.edge path{fill:none;stroke:var(--line);stroke-width:1.7;transition:stroke .3s}
+.edge polygon{fill:var(--line);transition:fill .3s}
+.edge.on path{stroke:var(--hi);stroke-width:3;stroke-dasharray:9 6;animation:flow .8s linear infinite}
+.edge.on polygon{fill:var(--hi)}
+.rev .edge.on path{animation-direction:reverse}
+.edge.crit path{stroke:var(--crit);stroke-width:4;stroke-dasharray:none;animation:none;transition-delay:var(--d,0s)}
+.edge.crit polygon{fill:var(--crit);transition-delay:var(--d,0s)}
+@keyframes flow{to{stroke-dashoffset:-15}}
+.box{fill:var(--surface);stroke:var(--line);stroke-width:1.6;transition:stroke .3s,fill .3s,stroke-width .3s}
+.node.src .box{stroke:var(--hi);stroke-width:2.2;stroke-dasharray:5 4}
+.node.win .box{stroke:var(--hi);stroke-width:3.4;stroke-dasharray:none;fill:var(--hi-soft)}
+.node.cur .box{stroke:var(--hi);stroke-width:4;fill:var(--hi-soft)}
+.node.crit .box{stroke:var(--crit);stroke-width:4;fill:var(--crit-soft);transition-delay:var(--d,0s)}
+.cell{fill:transparent;transition:fill .35s}
+.cell.cf.show{fill:var(--fwd-soft)} .cell.cb.show{fill:var(--bwd-soft)}
+.cell.asked{stroke:var(--hi);stroke-width:2.5;stroke-dasharray:4 3}
+.lab{font:600 9.5px var(--body);fill:var(--muted);letter-spacing:.04em}
+.val{font:600 14px var(--mono);fill:var(--muted);text-anchor:end;transform-box:fill-box;transform-origin:center}
+.val.show.vf{fill:var(--fwd)} .val.show.vb{fill:var(--bwd)}
+.val.pop{animation:pop .55s ease-out}
+@keyframes pop{0%{transform:scale(.4);opacity:.1}55%{transform:scale(1.5);opacity:1}100%{transform:scale(1)}}
+.code{font:700 17px var(--display);fill:var(--ink)} .dur{font:500 12px var(--mono);fill:var(--muted);text-anchor:end}
+.tag{opacity:0;transition:opacity .25s} .tag.show{opacity:1}
+.tag rect{fill:var(--hi)} .tag text{font:700 11px var(--mono);fill:var(--surface);text-anchor:middle}
+.chip{opacity:0;transition:opacity .35s} .chip.show{opacity:1}
+.chip rect{fill:var(--mrg-soft);stroke:var(--mrg);stroke-width:1}
+.chip text{font:600 11.5px var(--mono);fill:var(--mrg);text-anchor:middle}
+.chip.zero rect{fill:var(--crit-soft);stroke:var(--crit)} .chip.zero text{fill:var(--crit)}
+
+/* WBS */
+.wn,.wlink,.wb,.gm,#gg,.gleg{transition:opacity .5s}
+.wn.hide,.wlink.hide,.wb.hide,.gm.hide,#gg.hide,.gleg.hide{opacity:0}
+.wn.hide{pointer-events:none}
+.wn rect{fill:var(--surface);stroke:var(--line);stroke-width:1.6;transition:fill .3s,stroke .3s}
+.wn.root rect{fill:var(--plan);stroke:var(--plan)} .wn.root.cur rect{stroke:var(--ink);stroke-width:3.5}
+.wr{font:700 15px var(--display);fill:var(--surface);text-anchor:middle} .ws{font:500 10.5px var(--body);fill:var(--muted);text-anchor:middle} .wn.root .ws{fill:var(--surface);opacity:.85}
+.wn.liv rect{fill:var(--plan-soft);stroke:var(--plan)} .wn.liv.cur rect{stroke-width:3.4}
+.wc{font:700 13px var(--mono);fill:var(--plan)} .wt{font:600 13.5px var(--body);fill:var(--ink)} .wt.s{font-weight:500;font-size:12.5px}
+.wn.lot.cur rect{fill:var(--plan-soft);stroke:var(--plan)} .wn.lot.leaf rect{stroke:var(--plan)}
+.wlink path{fill:none;stroke:var(--line);stroke-width:1.6} .wlink.on path{stroke:var(--plan);stroke-width:2.6;stroke-dasharray:8 5;animation:flow .8s linear infinite}
+.wb rect{fill:var(--plan);stroke:none} .wb text{font:600 11px var(--mono);fill:var(--surface);text-anchor:middle} .wb.mut rect{fill:var(--soft)} .wb.mut text{fill:var(--muted)}
+/* Gantt */
+.gl{stroke:var(--line);stroke-width:1;opacity:.7} .gs{fill:var(--soft);opacity:.55}
+.gw{font:500 10px var(--mono);fill:var(--muted);text-anchor:middle} .gmo{font:600 11.5px var(--body);fill:var(--ink)}
+.glab{font:500 12.5px var(--body);fill:var(--ink)} .gid{font:700 13px var(--mono);fill:var(--plan)} .glab.crit .gid,.glab.crit{fill:var(--crit);font-weight:600}
+.gbar{transform-box:fill-box;transform-origin:left center;transition:transform .7s cubic-bezier(.2,.8,.2,1),opacity .4s}
+.gbar.hide{transform:scaleX(0);opacity:0}
+.gbar rect.b{fill:var(--plan);stroke:transparent;stroke-width:3;transition:fill .3s,stroke .3s} .gbar text{font:700 11px var(--mono);fill:var(--surface)}
+.gbar.src rect.b{fill:var(--plan-soft);stroke:var(--plan);stroke-dasharray:4 3;stroke-width:2} .gbar.src text{fill:var(--plan)}
+.gbar.win rect.b{fill:var(--plan-soft);stroke:var(--plan);stroke-width:3;stroke-dasharray:none} .gbar.win text{fill:var(--plan)}
+.gbar.cur rect.b{stroke:var(--ink);stroke-width:3}
+.gbar.crit rect.b{fill:var(--crit)}
+.gedge path{stroke:var(--muted);stroke-width:1.3} .gedge polygon{fill:var(--muted)}
+.gfl{opacity:0;transition:opacity .5s} .gfl.show{opacity:1}
+.gfl rect{fill:var(--mrg-soft);stroke:var(--mrg);stroke-width:1.4;stroke-dasharray:4 3} .gfl text{font:600 10.5px var(--mono);fill:var(--mrg);text-anchor:middle}
+.gm line{stroke:var(--ink);stroke-width:1.3;stroke-dasharray:5 4;opacity:.7} .gm text{font:600 11px var(--mono);fill:var(--ink);text-anchor:middle}
+.ggl{stroke:var(--plan);stroke-width:2;stroke-dasharray:6 4} .ggt{font:700 11.5px var(--mono);fill:var(--plan);text-anchor:middle}
+.gleg text{font:500 12px var(--body);fill:var(--ink)}
+/* tableau */
+.tbl.nod td:nth-child(3),.tbl.nop td:nth-child(4){visibility:hidden}
+.tbl{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:640px;font-size:14px}
+caption{text-align:left;font:700 16px var(--display);padding:14px 16px 6px}
+th,td{padding:7px 10px;text-align:center;border-top:1px solid var(--line)}
+th{font:600 12px var(--body);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-top:0}
+td:first-child,th:first-child{text-align:left;padding-left:16px} td.nom{text-align:left;color:var(--muted)}
+td.v{font:600 14px var(--mono);color:var(--line)} td.v.show{color:var(--ink)}
+td.v.cf.show{color:var(--fwd)} td.v.cb.show{color:var(--bwd)} td.v.cm.show{color:var(--mrg)}
+tr.cur td{background:var(--hi-soft)} tr{transition:opacity .3s}
+tr.crit td.c{color:var(--crit);font-weight:700}
+.note{color:var(--muted);font-size:13px;margin:0}
+@media (max-width:640px){.ticks{gap:1px}.grp:last-child .glabel{display:none}.glabel{font-size:10.5px;letter-spacing:.02em}}
+@media (prefers-reduced-motion:reduce){.board svg.on{animation:none}.wlink.on path{animation:none}.edge.on path{animation:none}.val.pop{animation:none}*{transition-duration:.01ms!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Du WBS au chemin critique, pas à pas</h1>
+      <p class="sub">Projet LivraisonProxi : on découpe le travail en WBS, on estime les activités, on trace le Gantt, puis on calcule le chemin critique, une étape à la fois.</p>
+    </div>
+    <label class="mode" for="exo"><input id="exo" type="checkbox"><span class="sw"></span>Mode exercice : je calcule</label>
+  </header>
+
+  <div class="prog" aria-label="Progression"><div class="bar" id="bar"></div></div>
+
+  <div class="stage" id="stage">
+    <div class="board"><svg id="svgW" viewBox="0 0 1000 560" role="img" aria-label="Arbre de découpage du travail (WBS)"></svg><svg id="svgG" viewBox="0 0 1000 560" role="img" aria-label="Diagramme de Gantt"></svg><svg id="svg" viewBox="0 0 1000 560" role="img" aria-label="Réseau des 12 activités avec leurs dates au plus tôt et au plus tard"></svg></div>
+    <div class="card" id="card" aria-live="polite"></div>
+  </div>
+
+  <div class="tbl">
+    <table id="tbl"><caption>Le tableau se remplit au fil des étapes</caption>
+      <thead><tr><th>Activité</th><th>Nom</th><th>Durée</th><th>Préd.</th><th>ES</th><th>EF</th><th>LS</th><th>LF</th><th>MT</th><th>ML</th><th>Critique</th></tr></thead>
+      <tbody></tbody></table>
+  </div>
+  <p class="note">Durées en jours ouvrés (lundi au vendredi, sans jours fériés). Toutes les dépendances sont de type fin-début sans décalage. Jour 0 = lundi 23 novembre 2026, fin imposée le vendredi 30 avril 2027 (jour 115).</p>
+</div>
+
+<script>
+const ACT=[
+ {id:'A',nom:'Recherche et backlog',d:20,p:[]},{id:'B',nom:'Maquettes UX/UI',d:10,p:['A']},{id:'C',nom:'Architecture cloud',d:15,p:['A']},
+ {id:'D',nom:'App client',d:30,p:['B','C']},{id:'E',nom:'App coursier',d:25,p:['B','C']},{id:'F',nom:'Portail et back-office',d:25,p:['C']},
+ {id:'G',nom:'Intégration (bêta)',d:25,p:['D','E','F']},{id:'H',nom:'INPDP et CGU',d:30,p:['A']},{id:'I',nom:'Assurance des coursiers',d:15,p:['H']},
+ {id:'J',nom:'Recrutement',d:20,p:['B']},{id:'K',nom:'Formation',d:5,p:['G','I','J']},{id:'L',nom:'Pilote de 4 semaines',d:20,p:['K']}];
+const B={};ACT.forEach(a=>{B[a.id]=a;a.s=[]});ACT.forEach(a=>a.p.forEach(p=>B[p].s.push(a.id)));
+ACT.forEach(a=>{a.ES=a.p.length?Math.max(...a.p.map(p=>B[p].EF)):0;a.EF=a.ES+a.d});
+const END=Math.max(...ACT.map(a=>a.EF));
+[...ACT].reverse().forEach(a=>{a.LF=a.s.length?Math.min(...a.s.map(s=>B[s].LS)):END;a.LS=a.LF-a.d});
+ACT.forEach(a=>{a.MT=a.LS-a.ES;a.ML=(a.s.length?Math.min(...a.s.map(s=>B[s].ES)):END)-a.EF;a.crit=a.MT===0});
+const CRIT=ACT.filter(a=>a.crit).map(a=>a.id);
+
+/* étapes */
+const steps=[{k:'intro'}];
+for(let n=0;n<=6;n++)steps.push({k:'wbs',n});
+for(let n=0;n<=2;n++)steps.push({k:'act',n});
+ACT.forEach(a=>steps.push({k:'gnt',id:a.id}));
+steps.push({k:'cpm'});
+ACT.forEach(a=>steps.push({k:'bld',id:a.id}));
+steps.push({k:'rf'});
+ACT.forEach(a=>steps.push({k:'fwd',id:a.id}));
+steps.push({k:'rb'});
+[...ACT].reverse().forEach(a=>steps.push({k:'bwd',id:a.id}));
+ACT.forEach(a=>steps.push({k:'mrg',id:a.id}));
+steps.push({k:'crit'});steps.push({k:'gfin'});
+const PH={bld:{n:'Construction',g:'Réseau',c:'var(--ink)',hi:'--fwd'},intro:{n:'Départ',c:'var(--ink)',hi:'--plan'},fwd:{n:'Passe aller',c:'var(--fwd)',hi:'--fwd'},bwd:{n:'Passe retour',c:'var(--bwd)',hi:'--bwd'},mrg:{n:'Marges',c:'var(--mrg)',hi:'--mrg'},crit:{n:'Chemin critique',c:'var(--crit)',hi:'--crit'}};
+
+let idx=0,exo=false,playing=false,timer=null,speed=3600,attempts=0,fb='';
+const done=steps.map(()=>false);
+const $=s=>document.querySelector(s);
+Object.assign(PH,{wbs:{n:'WBS',c:'var(--plan)',hi:'--plan'},act:{n:'Activités',c:'var(--plan)',hi:'--plan'},gnt:{n:'Gantt',c:'var(--plan)',hi:'--plan'},cpm:{n:'Réseau',c:'var(--ink)',hi:'--fwd'},rf:{n:'Rappel · passe aller',c:'var(--fwd)',hi:'--fwd'},rb:{n:'Rappel · passe retour',c:'var(--bwd)',hi:'--bwd'},gfin:{n:'Gantt final',c:'var(--crit)',hi:'--crit'}});
+const free=k=>['intro','wbs','act','gnt','cpm','bld','rf','rb'].includes(k),noq=k=>free(k)||k==='crit'||k==='gfin';
+const rev=j=>!exo||done[j]||noq(steps[j].k);
+
+/* géométrie */
+const W=112,H=70,POS={A:[10,215],B:[168,60],C:[168,190],H:[168,350],D:[336,10],E:[336,110],F:[336,210],J:[336,310],I:[336,420],G:[520,160],K:[690,235],L:[862,235]};
+const svg=$('#svg');
+let h='<g transform="translate(0,26)"><g id="edges">';
+ACT.forEach(a=>a.p.forEach(p=>{
+  const [x1,y1]=POS[p],[x2,y2]=POS[a.id];const sx=x1+W,sy=y1+H/2,ex=x2,ey=y2+H/2,dx=(ex-sx)*.5;
+  h+=`<g class="edge" id="e-${p}-${a.id}"><path d="M${sx} ${sy} C${sx+dx} ${sy} ${ex-dx} ${ey} ${ex-9} ${ey}"/><polygon points="${ex},${ey} ${ex-10},${ey-5.5} ${ex-10},${ey+5.5}"/></g>`}));
+h+='</g><g id="nodes">';
+ACT.forEach(a=>{const [x,y]=POS[a.id];
+  h+=`<g class="node" id="n-${a.id}" transform="translate(${x},${y})"><title>${a.id} · ${a.nom}</title>
+  <rect class="box" width="${W}" height="${H}" rx="9"/>
+  <rect class="cell cf" id="c-${a.id}-ES" x="2" y="2" width="54" height="22" rx="6"/><rect class="cell cf" id="c-${a.id}-EF" x="56" y="2" width="54" height="22" rx="6"/>
+  <rect class="cell cb" id="c-${a.id}-LS" x="2" y="46" width="54" height="22" rx="6"/><rect class="cell cb" id="c-${a.id}-LF" x="56" y="46" width="54" height="22" rx="6"/>
+  <text class="lab" x="7" y="17">ES</text><text class="val vf" id="v-${a.id}-ES" x="52" y="18">?</text>
+  <text class="lab" x="61" y="17">EF</text><text class="val vf" id="v-${a.id}-EF" x="106" y="18">?</text>
+  <text class="code" x="9" y="40">${a.id}</text><text class="dur" x="104" y="40">${a.d} j</text>
+  <text class="lab" x="7" y="61">LS</text><text class="val vb" id="v-${a.id}-LS" x="52" y="62">?</text>
+  <text class="lab" x="61" y="61">LF</text><text class="val vb" id="v-${a.id}-LF" x="106" y="62">?</text>
+  <g class="tag" id="t-${a.id}" transform="translate(${W/2},-8)"><rect x="-20" y="-11" width="40" height="19" rx="9.5"/><text y="3">max</text></g>
+  <g class="chip" id="ch-${a.id}" transform="translate(${W/2},${H+16})"><rect x="-52" y="-11" width="104" height="21" rx="10.5"/><text y="4"></text></g></g>`});
+h+='</g></g>';svg.innerHTML=h;
+
+/* ===== WBS ===== */
+const WBS=[
+ {c:'1',nom:'Gestion de projet',lots:[['1.1','Charte et gouvernance'],['1.2','Plan de communication'],['1.3','Registre des risques'],['1.4','Suivi et comités'],['1.5','Clôture et leçons apprises']],note:'La gestion de projet fait partie du travail : l’oublier est une erreur classique.'},
+ {c:'2',nom:'Application client',lots:[['2.1','Maquettes UX/UI'],['2.2','Catalogue et commande'],['2.3','Suivi en temps réel'],['2.4','Paiement (livraison, en ligne)'],['2.5','Notifications et notation']],note:'Les maquettes (2.1) servent aussi le portail, mais n’apparaissent qu’une fois, ici : pas de chevauchement entre branches.'},
+ {c:'3',nom:'Application coursier',lots:[['3.1','Inscription et profil'],['3.2','Attribution et acceptation'],['3.3','Itinéraire et navigation'],['3.4','Preuve de livraison'],['3.5','Tests sur le terrain']],note:'On découpe par <b>livrable</b> (ce que l’on remet), pas par phase (analyse, conception, développement).'},
+ {c:'4',nom:'Portail et back-office',lots:[['4.1','Gestion du catalogue'],['4.2','Gestion des commandes'],['4.3','Tableau de bord'],['4.4','Cloud, sécurité et sauvegarde'],['4.5','Litiges et annulations']],note:'Le cloud et la sécurité (4.4) sont un lot à part entière : tout le reste en dépend.'},
+ {c:'5',nom:'Conformité et pilote',lots:[['5.1','Déclaration INPDP et CGU'],['5.2','Assurance des coursiers'],['5.3','Recrutement et formation'],['5.4','Pilote de 4 semaines'],['5.5','Bilan et go / no-go']],note:'Le pilote conclut le projet : conformité, recrutement, formation, puis 4 semaines en conditions réelles.'}];
+const MAP={'2.1':['B'],'2.2':['D'],'2.3':['D'],'2.4':['D'],'2.5':['D'],'3.1':['E'],'3.2':['E'],'3.3':['E'],'3.4':['E'],'3.5':['G'],'4.1':['F'],'4.2':['F'],'4.3':['F'],'4.4':['C'],'4.5':['F'],'5.1':['H'],'5.2':['I'],'5.3':['J','K'],'5.4':['L'],'5.5':['L']};
+const DJ=['lun','mar','mer','jeu','ven'],MOIS=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+const two=v=>String(v).padStart(2,'0');
+function dt(n){const w=Math.ceil(n/5)-1,dw=(n-1)%5,d=new Date(Date.UTC(2026,10,23+7*w+dw));return `${DJ[dw]} ${two(d.getUTCDate())}/${two(d.getUTCMonth()+1)}/${d.getUTCFullYear()}`}
+const dts=n=>dt(n).slice(0,9);
+const SUM=ACT.reduce((s,a)=>s+a.d,0);
+const svgW=$('#svgW'),svgG=$('#svgG');
+(function(){const RH=20,GAP=8,Y0=10,FX=205,FW=205,LX=470,LW=325,RW=150;
+ const top=i=>Y0+i*(5*RH+GAP),cyL=i=>top(i)+5*RH/2-1,rootY=(cyL(0)+cyL(4))/2;let l='',n='';
+ WBS.forEach((L,i)=>{
+  l+=`<g class="wlink hide" id="wl-r-${i}"><path d="M${8+RW} ${rootY} C${8+RW+28} ${rootY} ${FX-28} ${cyL(i)} ${FX} ${cyL(i)}"/></g>`;
+  n+=`<g class="wn liv hide" id="w-L${i}"><rect x="${FX}" y="${cyL(i)-20}" width="${FW}" height="40" rx="9"/><text class="wc" x="${FX+12}" y="${cyL(i)+5}">${L.c}</text><text class="wt" x="${FX+34}" y="${cyL(i)+5}">${L.nom}</text></g>`;
+  L.lots.forEach(([c,t],k)=>{const y=top(i)+k*RH,cy=y+RH/2-1;
+   l+=`<g class="wlink hide" id="wl-${c.replace('.','_')}"><path d="M${FX+FW} ${cyL(i)} C${FX+FW+30} ${cyL(i)} ${LX-30} ${cy} ${LX} ${cy}"/></g>`;
+   n+=`<g class="wn lot hide" id="w-${c.replace('.','_')}"><rect x="${LX}" y="${y}" width="${LW}" height="${RH-2}" rx="5"/><text class="wc" x="${LX+8}" y="${y+14}">${c}</text><text class="wt s" x="${LX+40}" y="${y+14}">${t}</text><g class="wb hide" id="wb-${c.replace('.','_')}"><rect x="${LX+LW+8}" y="${y}" width="108" height="${RH-2}" rx="9"/><text x="${LX+LW+62}" y="${y+14}"></text></g></g>`})});
+ const root=`<g class="wn root" id="w-root"><rect x="8" y="${rootY-32}" width="${RW}" height="64" rx="11"/><text class="wr" x="${8+RW/2}" y="${rootY-5}">LivraisonProxi</text><text class="ws" x="${8+RW/2}" y="${rootY+14}">projet · niveau 1</text></g>`;
+ const A=`<g class="wn hide" id="w-A"><rect x="8" y="${rootY+50}" width="${RW}" height="46" rx="9"/><text class="wt s" x="${8+RW/2}" y="${rootY+70}" text-anchor="middle">A · préalable</text><text class="ws" x="${8+RW/2}" y="${rootY+86}">recherche et backlog</text></g>`;
+ svgW.innerHTML=`<g>${l}${n}${root}${A}</g>`})();
+
+/* ===== Gantt ===== */
+const GX0=205,GPX=6.6,GY0=66,GRH=34,gx=d=>GX0+d*GPX,gy=i=>GY0+i*GRH;
+(function(){let h='';
+ for(let w=0;w<=23;w++)h+=`<line class="gl" x1="${gx(w*5)}" x2="${gx(w*5)}" y1="30" y2="${gy(12)}"/>`;
+ let prev=-1;
+ for(let w=1;w<=23;w++){const m=new Date(Date.UTC(2026,10,23+7*(w-1)));
+  h+=`<text class="gw" x="${gx((w-.5)*5)}" y="44">${w}</text>`;
+  if(m.getUTCMonth()!==prev){h+=`<text class="gmo" x="${gx((w-1)*5)+3}" y="22">${MOIS[m.getUTCMonth()]}${(w===1||m.getUTCMonth()===0)?' '+m.getUTCFullYear():''}</text>`;prev=m.getUTCMonth()}}
+ h+=`<text class="gw" x="${GX0-8}" y="44" style="text-anchor:end">semaine</text>`;
+ ACT.forEach((a,i)=>{if(i%2)h+=`<rect class="gs" x="0" y="${gy(i)}" width="1000" height="${GRH}"/>`;
+  h+=`<text class="glab" id="gl-${a.id}" x="10" y="${gy(i)+21}"><tspan class="gid">${a.id}</tspan>  ${a.nom}</text>`});
+ ACT.forEach((a,i)=>a.p.forEach(pid=>{const p=B[pid],pi=ACT.indexOf(p),x1=gx(p.EF),y1=gy(pi)+17,x2=gx(a.ES),y2=gy(i)+17;
+  h+=`<g class="edge gedge hide" id="ge-${pid}-${a.id}"><path d="M${x1} ${y1} C${x1+16} ${y1} ${x2-16} ${y2} ${x2-4} ${y2}"/><polygon points="${x2},${y2} ${x2-7},${y2-4} ${x2-7},${y2+4}"/></g>`}));
+ ACT.forEach((a,i)=>{const y=gy(i)+6;
+  if(a.MT>0)h+=`<g class="gfl" id="gf-${a.id}"><rect x="${gx(a.EF)}" y="${y}" width="${a.MT*GPX}" height="22" rx="5"/>${a.MT*GPX>46?`<text x="${gx(a.EF)+a.MT*GPX/2}" y="${y+15}">MT ${a.MT} j</text>`:''}</g>`;
+  h+=`<g class="gbar hide" id="gb-${a.id}"><rect class="b" x="${gx(a.ES)}" y="${y}" width="${a.d*GPX}" height="22" rx="5"/><text x="${gx(a.ES)+7}" y="${y+15}">${a.d} j</text></g>`});
+ [['alpha',65,'Alpha',0],['beta',90,'Bêta',0],['pil',95,'Pilote',1],['fin',115,'Fin',0]].forEach(([id,d,l,r])=>{const x=gx(d),ty=gy(12)+18+r*17,dd=id==='pil'?dts(d+1):dts(d);
+  h+=`<g class="gm hide" id="gm-${id}"><line x1="${x}" x2="${x}" y1="${GY0}" y2="${ty-12}"/><text x="${id==='fin'?996:x}" y="${ty}"${id==='fin'?' style="text-anchor:end"':''}>${l} ${dd}</text></g>`});
+ h+=`<g id="gg" class="hide"><line class="ggl" id="ggl" y1="${GY0-4}" y2="${gy(12)}"/><text class="ggt" id="ggt" y="58"></text></g>`;
+ const ly=gy(12)+56;
+ h+=`<g class="gleg hide" id="gleg"><rect x="${GX0}" y="${ly-11}" width="22" height="13" rx="3" style="fill:var(--crit)"/><text x="${GX0+28}" y="${ly}">Chemin critique (marge nulle)</text><rect x="${GX0+235}" y="${ly-11}" width="22" height="13" rx="3" style="fill:var(--plan)"/><text x="${GX0+263}" y="${ly}">Activité avec marge</text><rect x="${GX0+410}" y="${ly-11}" width="22" height="13" rx="3" style="fill:var(--mrg-soft);stroke:var(--mrg);stroke-dasharray:3 2"/><text x="${GX0+438}" y="${ly}">Marge totale : retard absorbable</text></g>`;
+ svgG.innerHTML=h})();
+
+
+/* tableau */
+const tb=$('#tbl tbody');
+tb.innerHTML=ACT.map(a=>`<tr id="r-${a.id}"><td><b>${a.id}</b></td><td class="nom">${a.nom}</td><td>${a.d}</td><td>${a.p.join(', ')||'—'}</td>
+ ${['ES','EF','LS','LF','MT','ML'].map((f,i)=>`<td class="v ${i<2?'cf':i<4?'cb':'cm'}" id="t-${a.id}-${f}">·</td>`).join('')}<td class="v c" id="t-${a.id}-C">·</td></tr>`).join('');
+
+/* barre */
+const groups=[['WBS et activités',11,'plan'],['Gantt',12,'plan'],['Réseau',13,'ink'],['Passe aller',13,'fwd'],['Passe retour',13,'bwd'],['Marges',12,'mrg'],['Critique',2,'crit']];
+if(groups.reduce((t,g)=>t+g[1],0)!==steps.length)throw new Error('groupes de progression incohérents');
+let n=0;$('#bar').innerHTML=groups.map(([l,c,col])=>{let t='';for(let i=0;i<c;i++){t+=`<button class="tick" data-i="${n}" aria-label="Étape ${n+1}, ${l}"></button>`;n++}
+  return `<div class="grp" style="flex:${c};--c:var(--${col})"><div class="ticks">${t}</div><div class="glabel">${l}</div></div>`}).join('');
+$('#bar').addEventListener('click',e=>{const b=e.target.closest('.tick');if(b)go(+b.dataset.i)});
+
+/* contenu des étapes */
+const q=v=>`<b class="num">${v}</b>`;
+function content(st){
+ if(st.k==='intro')return {title:'Du découpage du travail au chemin critique',rule:'Chaque étape produit la matière de la suivante : le <b>WBS</b> donne les lots, les lots donnent les <b>activités</b>, les activités donnent le <b>Gantt</b>, le Gantt appelle le <b>chemin critique</b>.',
+  html:`<p>Le parcours suit un vrai planning, en 4 étapes. Appuyez sur <b>Suivant</b> ou lancez la lecture.</p>
+  <dl class="def"><dt class="t-p">1 · WBS</dt><dd>Découper tout le travail en livrables, puis en lots</dd><dt class="t-p">2 · Activités</dt><dd>Regrouper les lots, estimer les durées, chercher les prédécesseurs</dd><dt class="t-p">3 · Gantt</dt><dd>Placer les barres sur le calendrier</dd><dt class="t-f">4 · CPM</dt><dd>Dessiner le réseau, calculer ES, EF, LF, LS, les marges et le chemin critique</dd></dl>
+  <p class="mean">Astuce : à l’étape 4, le « Mode exercice » vous laisse calculer chaque valeur avant qu’elle apparaisse.</p>`,f:[]};
+ if(st.k==='wbs'){const n=st.n;
+  if(n===0)return {title:'Le projet, au sommet de l’arbre',rule:'Le WBS découpe <b>tout le travail</b> du projet, livrable par livrable, jusqu’à des lots que l’on peut estimer, confier et suivre.',
+   html:`<p>Niveau 1 : le projet <b>LivraisonProxi</b>, MVP d’une application de livraison locale pour le Grand Tunis. Tout le travail du périmètre doit se retrouver sous ce sommet, et rien d’autre (règle des 100 %).</p><p>On le découpe d’abord en <b>5 livrables</b>, puis chaque livrable en lots de travail.</p>`,
+   f:['Niveau 1 : le projet','Niveau 2 : 5 livrables','Niveau 3 : 5 lots de travail par livrable'],mean:'Un livrable est une chose que l’on remet, pas une phase de travail.'};
+  if(n<=5){const L=WBS[n-1];return {title:`Livrable ${L.c} · ${L.nom}`,rule:'On découpe un livrable en 3 à 7 lots. Un lot est une part du livrable qu’on peut <b>estimer, confier à un responsable et suivre</b>.',
+   html:`<p>Le livrable <b>${L.c}</b> se découpe en ${L.lots.length} lots, numérotés <b>${L.c}.1</b> à <b>${L.c}.${L.lots.length}</b>.</p>`,f:L.lots.map(([c,t])=>`${c}  ${t}`),mean:L.note}}
+  return {title:'Vérifier le WBS',rule:'Trois contrôles : <b>règle des 100 %</b>, <b>pas de chevauchement</b>, lots assez petits pour être estimés.',
+   html:`<p><b>100 %</b> : tout le travail du projet est dans l’arbre, y compris la gestion de projet. <b>Pas de chevauchement</b> : un lot n’apparaît qu’une fois. <b>Estimable</b> : chaque lot peut recevoir un responsable et une durée.</p>`,
+   f:['5 livrables × 5 lots = 25 lots de travail'],mean:'Le WBS dit <b>quoi</b> livrer. Il ne dit ni <b>quand</b>, ni <b>dans quel ordre</b>. C’est le rôle des activités.'}}
+ if(st.k==='act'){const n=st.n;
+  if(n===0)return {title:'Regrouper les lots en 12 activités',rule:'Le WBS dit <b>quoi</b> livrer. Les activités disent <b>quel travail</b> faire, dans quel ordre, pendant combien de temps.',
+   html:`<p>Pour tenir en séance, les lots voisins sont regroupés en <b>12 activités</b>, notées A à L. Chaque lot reçoit la lettre de l’activité qui le réalise.</p><p>Deux cas à part : la gestion de projet (1.x) est un travail <b>continu</b>, qu’on ne place pas comme une activité du chemin ; la recherche utilisateurs et le backlog (<b>A</b>) sont un préalable qui alimente les lots suivants.</p>`,
+   f:['B ← 2.1','C ← 4.4','D ← 2.2 à 2.5','E ← 3.1 à 3.4','F ← 4.1, 4.2, 4.3, 4.5','G ← 3.5 et intégration des trois applications','H ← 5.1','I ← 5.2','J ← 5.3 (recrutement)','K ← 5.3 (formation)','L ← 5.4 et 5.5'],
+   mean:'Ce regroupement est une proposition pédagogique : un autre découpage convient, tant que tout le périmètre reste couvert.'};
+  if(n===1)return {title:'Estimer les durées',rule:'Une durée est un nombre de <b>jours ouvrés</b> (du lundi au vendredi), jamais une date.',
+   html:`<p>Chaque activité reçoit une durée estimée avec l’équipe. Les dates viendront plus tard, du calcul.</p>`,f:ACT.map(a=>`${a.id} · ${a.nom} : ${a.d} j`),
+   mean:`Somme des durées : <b>${SUM} jours</b>. Pourtant le projet ne durera que <b>${END} jours</b>. Pourquoi ? Parce que plusieurs activités se déroulent en <b>parallèle</b>. C’est tout l’enjeu de la suite.`};
+  return {title:'Chercher les prédécesseurs',rule:'Pour chaque activité : <b>qu’est-ce qui doit être terminé avant que je commence ?</b> On ne note que les prédécesseurs <b>immédiats</b>.',
+   html:`<p>Toutes les dépendances sont de type <b>fin-début</b> sans décalage : une activité démarre quand tous ses prédécesseurs sont finis. Voyez la colonne « Préd. » du tableau.</p>`,
+   f:ACT.map(a=>`${a.id} : ${a.p.join(', ')||'aucun prédécesseur'}`),mean:'On n’écrit pas A comme prédécesseur de D : B et C le portent déjà. Un prédécesseur redondant n’ajoute rien.'}}
+ if(st.k==='gnt'){const a=B[st.id],P=a.p.map(x=>B[x]);let t;
+  if(!P.length)t=`<p><b>${a.id}</b> (${a.nom}, ${a.d} j) est la première activité : aucun prédécesseur. Sa barre démarre au <b>jour 1</b>, ${dt(1)}.</p>`;
+  else{const mx=Math.max(...P.map(p=>p.EF)),w=P.filter(p=>p.EF===mx).map(p=>p.id).join(' et ');
+   t=`<p><b>${a.id}</b> (${a.nom}, ${a.d} j) dépend de ${P.map(p=>`<b>${p.id}</b>`).join(P.length>2?', ':' et ')}.</p>`+(P.length>1?`<p>${P.map(p=>`${p.id} finit au jour ${q(p.EF)}`).join(', ')}. ${a.id} attend la plus tardive : <b>${w}</b>.</p>`:`<p>${P[0].id} finit au jour ${q(P[0].EF)} (${dt(P[0].EF)}). ${a.id} démarre le lendemain.</p>`)}
+  const sib=ACT.filter(x=>x.id!==a.id&&x.p.join()===a.p.join()&&a.p.length&&ACT.indexOf(x)<ACT.indexOf(a));
+  const GM={D:'Jalon : la fin de D est la <b>version alpha</b>, vendredi 19/02/2027.',F:'F ne dépend que de C : elle démarre dès l’architecture finie, sans attendre les maquettes.',
+   G:'G attend les trois développements. Jalon : la fin de G est la <b>version bêta</b>, vendredi 26/03/2027.',I:'I attend la déclaration INPDP et les CGU (H) : l’assureur les exige.',J:'J ne dépend que des maquettes (B) : on montre le prototype aux commerçants et aux coursiers.',
+   K:'K attend l’application stabilisée (G), l’assurance (I) et le recrutement (J). Le pilote pourra donc démarrer le <b>lundi 05/04/2027</b>.',
+   L:`Fin du projet : <b>vendredi 30/04/2027</b>, la date imposée. Le planning tient. Mais le Gantt ne dit pas quelles barres peuvent glisser sans retard, ni pourquoi. Pour cela, il faut le réseau.`,A:'La première barre fixe l’origine du calendrier : le jour 1 est le lundi 23/11/2026.'};
+  const m=GM[a.id]||(sib.length?`${a.id} a le même prédécesseur que ${sib.map(x=>x.id).join(', ')} : leurs barres démarrent ensemble, <b>en parallèle</b>.`:'');
+  return {title:`Placer ${a.id} · ${a.nom}`,rule:'Une barre <b>commence le lendemain</b> de la fin de son dernier prédécesseur. Sa longueur est sa durée.',html:t,
+   f:[`Début : jour ${a.ES+1}  (${dt(a.ES+1)})`,`Durée : ${a.d} jours ouvrés`,`Fin : jour ${a.EF} = ${a.ES} + ${a.d}  (${dt(a.EF)})`],mean:m}}
+ if(st.k==='cpm')return {title:'Passons au réseau : la méthode du chemin critique',rule:'Le Gantt montre <b>quand</b>. Le réseau montre <b>pourquoi</b>, et ce qui peut glisser.',
+  html:`<p>Le Gantt cache les liens entre les activités. On redessine donc les mêmes 12 activités en <b>réseau</b> (une flèche par dépendance), puis on calcule <b>deux fois</b> : en avant, puis en arrière.</p>
+  <dl class="def"><dt class="t-f">ES</dt><dd>Début au plus tôt</dd><dt class="t-f">EF</dt><dd>Fin au plus tôt = ES + durée</dd><dt class="t-b">LF</dt><dd>Fin au plus tard</dd><dt class="t-b">LS</dt><dd>Début au plus tard = LF − durée</dd><dt class="t-m">MT</dt><dd>Marge totale = LS − ES</dd><dt class="t-m">ML</dt><dd>Marge libre</dd></dl>`,f:[],
+  mean:'Les ES et EF de la passe aller sont exactement les débuts et les fins des barres que vous venez de placer.'};
+ if(st.k==='gfin')return {title:'Retour au Gantt : chemin critique et marges',rule:'Le calcul se lit sur le Gantt : les barres <b>rouges</b> n’ont aucune marge, les autres peuvent glisser de leur marge totale.',
+  html:`<p>Les barres du chemin critique <b>${CRIT.join(' → ')}</b> sont rouges. Les zones vertes en pointillés montrent la marge totale des autres activités : le retard qu’elles absorbent sans repousser la fin.</p>`,
+  f:[`Critiques : ${CRIT.join(', ')}  (MT = 0)`,...ACT.filter(a=>a.MT>0).map(a=>`${a.id} : marge totale ${a.MT} j`)],
+  mean:'Un retard sur une barre rouge décale la fin du projet. Sur une autre barre, il est absorbé jusqu’à sa marge ; au-delà, elle devient critique.'};
+ if(st.k==='bld'){const a=B[st.id],P=a.p.map(x=>B[x]);let t,f;
+  const n=ACT.findIndex(x=>x.id===a.id)+1;
+  if(!P.length){t=`<p><b>${a.id}</b> (${a.nom}, ${a.d} j) n’a <b>aucun prédécesseur</b> : rien ne doit être fini avant elle. On la place tout à gauche : c’est le point de départ du projet.</p>`;f=[`${a.id} : pas de prédécesseur`]}
+  else{t=`<p><b>${a.id}</b> (${a.nom}, ${a.d} j) dépend de ${P.map(p=>`<b>${p.id}</b>`).join(P.length>2?', ':' et ')}.</p><p>Dépendance fin-début : ${a.id} ne peut commencer qu’une fois ${P.length>1?'<b>toutes</b> ces activités finies':`<b>${P[0].id}</b> finie`}. On trace ${P.length>1?'une flèche de chaque prédécesseur':'une flèche de '+P[0].id} vers ${a.id}.</p>`;f=P.map(p=>`${p.id} → ${a.id}   (${p.id} finit, puis ${a.id} démarre)`)}
+  const sib=ACT.filter(x=>x.id!==a.id&&x.p.join()===a.p.join()&&a.p.length&&ACT.indexOf(x)<ACT.indexOf(a));
+  let m='';
+  if(a.id==='L')m=`Aucune activité ne suit L : c’est la fin du réseau. Bilan : 12 activités et ${ACT.reduce((s,x)=>s+x.p.length,0)} flèches. On peut calculer.`;
+  else if(P.length>1)m=`${a.id} est un <b>point de convergence</b> : ${P.length} flèches arrivent, donc ${P.length} prédécesseurs à attendre.`;
+  else if(sib.length)m=`${a.id} a le même prédécesseur que ${sib.map(x=>x.id).join(', ')} : elles peuvent se dérouler <b>en parallèle</b>.`;
+  else if(!P.length)m='Les activités qui n’ont pas de prédécesseur sont les points d’entrée du réseau.';
+  else m='Une seule flèche entrante : c’est une simple succession.';
+  return {title:`Construire ${a.id} · ${a.nom}`,rule:'Chaque flèche se lit « le début de l’une attend la <b>fin</b> de l’autre ». Les flèches du réseau sont les dépendances du tableau.',html:t,f,mean:m}}
+  if(st.k==='rf'){const D=B.D;return {title:'Rappel : les formules de la passe aller',rule:'On avance de gauche à droite. On prend le <b>plus grand</b> EF des prédécesseurs : le plus lent commande.',
+  html:`<div class="bigf"><div><b>ES</b> = max ( EF des prédécesseurs )<small>Sans prédécesseur : ES = 0</small></div><div><b>EF</b> = ES + durée</div></div>
+  <p>À appliquer pour <b>chaque</b> activité, dans l’ordre A à L :</p><ol style="margin:0 0 8px;padding-left:20px"><li>Lister les prédécesseurs.</li><li>Lire leur EF.</li><li>Prendre le plus grand : c’est ES.</li><li>Ajouter la durée : c’est EF.</li></ol>`,
+  f:[`Exemple D : ES = max( ${D.p.map(x=>B[x].EF).join(' ; ')} ) = ${D.ES}`,`EF = ${D.ES} + ${D.d} = ${D.EF}`],mean:'Attention au piège classique : prendre le plus <b>petit</b> EF, ou additionner toutes les durées.'}}
+ if(st.k==='rb'){const X=B.B;return {title:'Rappel : les formules de la passe retour',rule:'On recule de droite à gauche. On prend le <b>plus petit</b> LS des successeurs : le plus pressé commande.',
+  html:`<div class="bigf"><div><b>LF</b> = min ( LS des successeurs )<small>Sans successeur : LF = fin du projet (${END})</small></div><div><b>LS</b> = LF − durée</div></div>
+  <p>À appliquer pour <b>chaque</b> activité, dans l’ordre L à A :</p><ol style="margin:0 0 8px;padding-left:20px"><li>Lister les successeurs.</li><li>Lire leur LS.</li><li>Prendre le plus petit : c’est LF.</li><li>Retrancher la durée : c’est LS.</li></ol>`,
+  f:[`Exemple B : LF = min( ${X.s.map(x=>B[x].LS).join(' ; ')} ) = ${X.LF}`,`LS = ${X.LF} − ${X.d} = ${X.LS}`],mean:'Contrôle final : en arrivant à A, on doit retrouver LS(A) = 0.'}}
+ if(st.k==='fwd'){const a=B[st.id],P=a.p.map(x=>B[x]);let t='',f=[],hint;
+  if(!P.length){t=`<p><b>${a.id}</b> est la première activité : rien ne la précède. Elle démarre au <b>jour 0</b>.</p>`;f.push(`ES(${a.id}) = 0`);hint='Aucun prédécesseur : on part du jour 0.'}
+  else if(P.length===1){const p=P[0];t=`<p><b>${a.id}</b> n’a qu’un prédécesseur : <b>${p.id}</b>, terminé au jour ${q(p.EF)}. ${a.id} démarre juste après.</p>`;f.push(`ES(${a.id}) = EF(${p.id}) = ${p.EF}`);hint=`Un seul prédécesseur : ES = EF de ${p.id}.`}
+  else{const mx=Math.max(...P.map(p=>p.EF)),w=P.filter(p=>p.EF===mx).map(p=>p.id).join(' et ');
+   t=`<p><b>${a.id}</b> a ${P.length} prédécesseurs : ${P.map(p=>`<b>${p.id}</b> (EF = ${p.EF})`).join(', ')}.</p><p>${a.id} ne peut démarrer que lorsque <b>tous</b> sont finis. Le plus lent, <b>${w}</b>, commande.</p>`;
+   f.push(`ES(${a.id}) = max( ${P.map(p=>p.EF).join(' ; ')} ) = ${mx}`);hint='Plusieurs prédécesseurs : lequel finit en dernier ?'}
+  f.push(`EF(${a.id}) = ES + durée = ${a.ES} + ${a.d} = ${a.EF}`);
+  return {title:`Activité ${a.id} · ${a.nom}`,rule:'Passe aller : on prend le <b>plus grand</b> EF des prédécesseurs. Le plus lent commande.',html:t,f,
+   ask:`Quel est le début au plus tôt <b>ES</b> de ${a.id} ?`,field:'ES',ans:a.ES,hint,
+   mean:P.length>1?`Les autres prédécesseurs finissent plus tôt : ils ne retardent pas ${a.id}.`:''}}
+ if(st.k==='bwd'){const a=B[st.id],S=a.s.map(x=>B[x]);let t='',f=[],hint;
+  if(!S.length){t=`<p><b>${a.id}</b> est la dernière activité. Elle ne doit pas retarder le projet : sa fin au plus tard est la fin du projet, <b>jour ${END}</b>.</p>`;f.push(`LF(${a.id}) = EF(${a.id}) = ${END}`);hint='Dernière activité : LF = fin du projet.'}
+  else if(S.length===1){const s=S[0];t=`<p><b>${a.id}</b> n’a qu’un successeur : <b>${s.id}</b>, qui doit démarrer au plus tard au jour ${q(s.LS)}. ${a.id} doit donc finir à cette date.</p>`;f.push(`LF(${a.id}) = LS(${s.id}) = ${s.LS}`);hint=`Un seul successeur : LF = LS de ${s.id}.`}
+  else{const mn=Math.min(...S.map(s=>s.LS)),w=S.filter(s=>s.LS===mn).map(s=>s.id).join(' et ');
+   t=`<p><b>${a.id}</b> a ${S.length} successeurs : ${S.map(s=>`<b>${s.id}</b> (LS = ${s.LS})`).join(', ')}.</p><p>${a.id} doit finir pour que <b>tous</b> puissent démarrer à temps. Le plus pressé, <b>${w}</b>, commande.</p>`;
+   f.push(`LF(${a.id}) = min( ${S.map(s=>s.LS).join(' ; ')} ) = ${mn}`);hint='Plusieurs successeurs : lequel doit démarrer le plus tôt ?'}
+  f.push(`LS(${a.id}) = LF − durée = ${a.LF} − ${a.d} = ${a.LS}`);
+  return {title:`Activité ${a.id} · ${a.nom}`,rule:'Passe retour : on prend le <b>plus petit</b> LS des successeurs. Le plus pressé commande.',html:t,f,
+   ask:`Quelle est la fin au plus tard <b>LF</b> de ${a.id} ?`,field:'LF',ans:a.LF,hint,
+   mean:a.id==='A'?`LS(A) = ${a.LS} : le calcul est cohérent, on retombe bien sur le jour 0.`:''}}
+ if(st.k==='mrg'){const a=B[st.id],S=a.s.map(x=>B[x]);
+  const mnES=S.length?Math.min(...S.map(s=>s.ES)):END;
+  const f=[`MT(${a.id}) = LS − ES = ${a.LS} − ${a.ES} = ${a.MT}`,S.length?`ML(${a.id}) = min( ES succ. ) − EF = min( ${S.map(s=>s.ES).join(' ; ')} ) − ${a.EF} = ${a.ML}`:`ML(${a.id}) = fin du projet − EF = ${END} − ${a.EF} = ${a.ML}`];
+  let m;if(a.MT===0)m=`<b>MT = 0</b> : aucun jour de retard permis. ${a.id} est <b>critique</b>.`;
+  else if(a.ML===0)m=`${a.id} peut glisser de <b>${a.MT} jours</b> sans retarder le projet, mais chaque jour de retard décale ${S.map(s=>s.id).join(', ')} (marge libre nulle).`;
+  else m=`${a.id} peut glisser de <b>${a.ML} jours</b> sans gêner personne, et jusqu’à ${a.MT} jours sans retarder le projet.`;
+  return {title:`Marges de ${a.id} · ${a.nom}`,rule:'<b>MT</b> = LS − ES : retard permis sans repousser la fin. <b>ML</b> : retard permis sans repousser un successeur.',
+   html:`<p>Les quatre dates de <b>${a.id}</b> sont connues : ES = ${a.ES}, EF = ${a.EF}, LS = ${a.LS}, LF = ${a.LF}.</p>`,f,mean:m,
+   ask:`Quelle est la marge totale <b>MT</b> de ${a.id} ?`,field:'MT',ans:a.MT,hint:'MT = LS − ES.'}}
+ return {title:`Le chemin critique : ${CRIT.join(' → ')}`,rule:'Les activités à <b>MT = 0</b> forment le chemin critique : la plus longue suite d’activités.',
+  html:`<p>Ces ${CRIT.length} activités n’ont aucune marge. Leur somme donne la durée minimale du projet.</p>`,
+  f:[`${CRIT.map(c=>B[c].d).join(' + ')} = ${CRIT.reduce((s,c)=>s+B[c].d,0)} jours`],
+  mean:'Trois autres chemins ne sont qu’à 5 jours (110 j) : A-C-F-G-K-L, A-C-E-G-K-L et A-B-D-G-K-L. Un retard de plus de 5 jours les rend critiques.'};
+}
+
+/* rendu */
+const prevShown={};
+function setCell(a,f,on,val){const c=$(`#c-${a}-${f}`),v=$(`#v-${a}-${f}`);if(!c)return;
+  const key=a+f,was=prevShown[key];v.textContent=on?val:'?';v.classList.toggle('show',on);c.classList.toggle('show',on);
+  if(on&&!was){v.classList.remove('pop');void v.getBoundingClientRect();v.classList.add('pop')}prevShown[key]=on}
+function render(){
+ const st=steps[idx],c=content(st),ph=PH[st.k];
+ const vw=['intro','wbs','act'].includes(st.k),vg=['gnt','cpm','gfin'].includes(st.k);
+ svgW.classList.toggle('on',vw);svgG.classList.toggle('on',vg);svg.classList.toggle('on',!vw&&!vg);
+ if(vw)renderW(st);if(vg)renderG(st);
+ const tbl=$('#tbl'),early=st.k==='intro'||st.k==='wbs';
+ tbl.classList.toggle('nod',early||(st.k==='act'&&st.n<1));tbl.classList.toggle('nop',early||(st.k==='act'&&st.n<2));
+ const gi=st.k==='gnt'?ACT.findIndex(x=>x.id===st.id):-1;
+ const pend=a=>{const k=st.k;if(k==='intro'||k==='wbs')return true;if(k==='gnt')return ACT.indexOf(a)>gi;if(k==='bld')return !built.has(a.id);return false};
+ document.documentElement.style.setProperty('--hi',`var(${ph.hi})`);document.documentElement.style.setProperty('--hi-soft',`var(${ph.hi}-soft)`);
+ svg.classList.toggle('rev',st.k==='bwd'||st.k==='rb');
+ const shown={};
+ steps.forEach((s,j)=>{if(j>idx||!rev(j))return;
+  if(s.k==='fwd'){shown[s.id+'ES']=1;shown[s.id+'EF']=1}
+  if(s.k==='bwd'){shown[s.id+'LF']=1;shown[s.id+'LS']=1}
+  if(s.k==='mrg'){shown[s.id+'MT']=1;shown[s.id+'ML']=1}});
+ const critOn=st.k==='crit';
+ const built=new Set();steps.forEach((s,j)=>{if(j<=idx&&(s.k==='bld'))built.add(s.id)});if(idx>=steps.findIndex(s=>s.k==='fwd'))ACT.forEach(a=>built.add(a.id));
+ 
+ ACT.forEach(a=>{
+  ['ES','EF','LS','LF'].forEach(f=>setCell(a.id,f,!!shown[a.id+f],a[f]));
+  ['ES','EF','LS','LF','MT','ML'].forEach(f=>{const t=$(`#t-${a.id}-${f}`);const on=!!shown[a.id+f];t.textContent=on?a[f]:'·';t.classList.toggle('show',on)});
+  const ch=$(`#ch-${a.id}`),m=!!shown[a.id+'MT'];ch.classList.toggle('show',m);ch.classList.toggle('zero',m&&a.MT===0);ch.querySelector('text').textContent=`MT ${a.MT} · ML ${a.ML}`;
+  const ct=$(`#t-${a.id}-C`);ct.textContent=m?(a.crit?'Oui':'Non'):'·';ct.classList.toggle('show',m);$(`#r-${a.id}`).classList.toggle('crit',m&&a.crit);
+  const n=$(`#n-${a.id}`);n.classList.remove('cur','src','win','crit');n.classList.toggle('hide',!built.has(a.id));$(`#r-${a.id}`).classList.toggle('pend',pend(a));n.style.removeProperty('--d');
+  $(`#t-${a.id}`).classList.remove('show');
+  ['ES','EF','LS','LF'].forEach(f=>$(`#c-${a.id}-${f}`).classList.remove('asked'));
+  $(`#r-${a.id}`).classList.toggle('cur',st.id===a.id)});
+ ACT.forEach(a=>a.p.forEach(p=>{const e=$(`#e-${p}-${a.id}`);e.classList.remove('on','crit');e.style.removeProperty('--d');e.classList.toggle('hide',!(built.has(p)&&built.has(a.id)))}));
+ if(st.k==='rf'||st.k==='rb')ACT.forEach(a=>a.p.forEach(p=>$(`#e-${p}-${a.id}`).classList.add('on')));
+ const focus=(id,cls)=>$(`#n-${id}`).classList.add(cls);
+ if(st.k==='bld'||st.k==='fwd'||st.k==='bwd'||st.k==='mrg'){const a=B[st.id];focus(a.id,'cur');
+  if(st.k==='bld'){a.p.forEach(p=>{focus(p,'src');$(`#e-${p}-${a.id}`).classList.add('on')})}
+  else if(st.k==='fwd'){const P=a.p.map(x=>B[x]);P.forEach(p=>{focus(p.id,'src');$(`#e-${p.id}-${a.id}`).classList.add('on')});
+   if(P.length>1){const mx=Math.max(...P.map(p=>p.EF));P.filter(p=>p.EF===mx).forEach(p=>{focus(p.id,'win');tag(p.id,'max')})}}
+  else{const S=a.s.map(x=>B[x]);S.forEach(s=>{focus(s.id,'src');$(`#e-${a.id}-${s.id}`).classList.add('on')});
+   if(st.k==='bwd'&&S.length>1){const mn=Math.min(...S.map(s=>s.LS));S.filter(s=>s.LS===mn).forEach(s=>{focus(s.id,'win');tag(s.id,'min')})}
+   if(st.k==='mrg'&&S.length>1){const mn=Math.min(...S.map(s=>s.ES));S.filter(s=>s.ES===mn).forEach(s=>{focus(s.id,'win');tag(s.id,'min')})}}
+  if(!rev(idx)){const f=st.k==='fwd'?'ES':st.k==='bwd'?'LF':null;if(f)$(`#c-${a.id}-${f}`).classList.add('asked')}}
+ if(critOn&&rev(idx)){CRIT.forEach((id,i)=>{const n=$(`#n-${id}`);n.classList.add('crit');n.style.setProperty('--d',`${i*.28}s`);
+   if(i>0){const e=$(`#e-${CRIT[i-1]}-${id}`);if(e){e.classList.add('crit');e.style.setProperty('--d',`${i*.28-.12}s`)}}})}
+ ACT.forEach(a=>{if(!(st.k==='fwd'&&a.p.some(p=>B[p].id!==undefined)&&false)){}});
+ // tags non concernés masqués
+ ACT.forEach(a=>{const t=$(`#t-${a.id}`);if(!t.dataset.on)t.classList.remove('show');delete t.dataset.on});
+ card(st,c,ph);bar();
+}
+
+function renderW(st){const k=st.k,seen=new Set();let nL=0,cur=-1,all=false,badge=0;
+ if(k==='wbs'){if(st.n>=1&&st.n<=5){nL=st.n;cur=st.n-1}else if(st.n===6){nL=5;all=true}}
+ else if(k==='act'){nL=5;all=true;badge=st.n===0?1:2}
+ $('#w-root').classList.toggle('cur',k==='wbs'&&st.n===0);
+ $('#w-A').classList.toggle('hide',badge<1);
+ WBS.forEach((L,i)=>{const on=i<nL,isCur=i===cur;
+  $(`#w-L${i}`).classList.toggle('hide',!on);$(`#w-L${i}`).classList.toggle('cur',isCur);
+  const lr=$(`#wl-r-${i}`);lr.classList.toggle('hide',!on);lr.classList.toggle('on',isCur);
+  L.lots.forEach(([c])=>{const g=$(`#w-${c.replace('.','_')}`),lk=$(`#wl-${c.replace('.','_')}`);g.classList.toggle('hide',!on);g.classList.toggle('cur',isCur);g.classList.toggle('leaf',all&&k==='wbs');lk.classList.toggle('hide',!on);lk.classList.toggle('on',isCur);
+   const b=$(`#wb-${c.replace('.','_')}`),ids=MAP[c];b.classList.toggle('hide',badge<1||!on);
+   if(!ids){b.classList.add('mut');b.querySelector('text').textContent='continu'}
+   else{b.classList.remove('mut');const ds=ids.map(x=>B[x].d).join('+'),first=ids.every(x=>!seen.has(x));ids.forEach(x=>seen.add(x));b.querySelector('text').textContent=badge===1||!first?ids.join(' + '):`${ids.join('+')} · ${ds} j`}})})}
+function renderG(st){const k=st.k,gf=k==='gfin',upto=k==='gnt'?ACT.findIndex(x=>x.id===st.id):ACT.length-1,cur=k==='gnt'?B[st.id]:null;
+ ACT.forEach((a,i)=>{const g=$(`#gb-${a.id}`);g.classList.toggle('hide',i>upto);
+  g.classList.remove('cur','src','win');g.classList.toggle('crit',gf&&a.crit);$(`#gl-${a.id}`).classList.toggle('crit',gf&&a.crit);
+  const f=$(`#gf-${a.id}`);if(f)f.classList.toggle('show',gf);
+  a.p.forEach(p=>{const e=$(`#ge-${p}-${a.id}`);e.classList.toggle('hide',i>upto);e.classList.remove('on','crit')})});
+ if(gf)CRIT.forEach((id,i)=>{if(i>0)$(`#ge-${CRIT[i-1]}-${id}`).classList.add('crit')});
+ const gg=$('#gg');gg.classList.toggle('hide',!cur);
+ if(cur){$(`#gb-${cur.id}`).classList.add('cur');const P=cur.p.map(x=>B[x]),mx=P.length?Math.max(...P.map(p=>p.EF)):0;
+  P.forEach(p=>{const g=$(`#gb-${p.id}`);g.classList.add(p.EF===mx&&P.length>1?'win':'src');$(`#ge-${p.id}-${cur.id}`).classList.add('on')});
+  const x=gx(cur.ES);$('#ggl').setAttribute('x1',x);$('#ggl').setAttribute('x2',x);const t=$('#ggt');t.setAttribute('x',Math.min(Math.max(x,GX0+40),940));t.textContent=`jour ${cur.ES+1}`}
+ [['alpha',3],['beta',6],['pil',10],['fin',11]].forEach(([id,i])=>$(`#gm-${id}`).classList.toggle('hide',i>upto));
+ $('#gleg').classList.toggle('hide',!gf)}
+function tag(id,txt){const t=$(`#t-${id}`);t.querySelector('text').textContent=txt;t.classList.add('show');t.dataset.on='1'}
+function card(st,c,ph){
+ const el=$('#card'),open=rev(idx),isQ=exo&&c.ask&&!open;
+ let h=`<div class="kick"><span>${ph.n}</span><span>Étape ${idx+1} / ${steps.length}</span></div><h2>${c.title}</h2><div class="rule">${c.rule}</div>`;
+ if(isQ){h+=`<div class="ask"><div class="q">${c.ask}</div><p class="note" style="margin:0">Les activités liées sont entourées en pointillés. Entrez un nombre de jours.</p>
+   <div class="row"><input id="ans" type="number" inputmode="numeric" aria-label="Votre réponse" autocomplete="off"><button class="primary" data-act="check">Vérifier</button><button data-act="show">Voir la solution</button></div>
+   <div class="fb ${fb.startsWith('✓')?'ok':'ko'}" id="fb">${fb}</div></div>`}
+ else{h+=`<div class="txt">${c.html}</div>`;
+   if(c.f&&c.f.length)h+=`<div class="f">${c.f.map(x=>`<div>${x}</div>`).join('')}</div>`;
+   if(c.mean)h+=`<div class="mean">${c.mean}</div>`;
+   if(exo&&fb.startsWith('✓'))h+=`<div class="fb ok">${fb}</div>`}
+ const last=idx===steps.length-1,canNext=!last&&(!exo||open||free(st.k));
+ h+=`<div class="ctrl"><button data-act="reset" aria-label="Recommencer">↺</button><button data-act="prev" ${idx===0?'disabled':''}>◀ Précédent</button>
+   <button class="primary" data-act="next" ${canNext?'':'disabled'}>Suivant ▶</button><span class="sp"></span>
+   ${exo?'':`<button data-act="play" aria-pressed="${playing}">${playing?'⏸ Pause':'▶ Lecture'}</button><select id="spd" aria-label="Vitesse"><option value="6000" ${speed==6000?'selected':''}>Lent</option><option value="3600" ${speed==3600?'selected':''}>Normal</option><option value="1900" ${speed==1900?'selected':''}>Rapide</option></select>`}</div>`;
+ el.innerHTML=h;
+ const a=$('#ans');if(a)a.focus({preventScroll:true});
+}
+function bar(){document.querySelectorAll('.tick').forEach((b,i)=>{b.classList.toggle('cur',i===idx);b.classList.toggle('seen',i<idx);
+  let reach=true;if(exo){let k=0;while(k<steps.length-1&&(done[k]||noq(steps[k].k)))k++;reach=i<=k}b.disabled=!reach})}
+function go(i){idx=Math.max(0,Math.min(steps.length-1,i));fb='';attempts=0;render()}
+function stop(){playing=false;clearTimeout(timer)}
+function tick(){if(!playing)return;if(idx>=steps.length-1){stop();render();return}go(idx+1);timer=setTimeout(tick,speed)}
+$('#card').addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
+ if(a==='next'){stop();go(idx+1)}else if(a==='prev'){stop();go(idx-1)}else if(a==='reset'){stop();done.fill(false);go(0)}
+ else if(a==='play'){if(playing){stop();render()}else{playing=true;if(idx>=steps.length-1)idx=0;render();timer=setTimeout(()=>{go(idx+1);timer=setTimeout(tick,speed)},600)}}
+ else if(a==='show'){done[idx]=true;fb='';render()}
+ else if(a==='check')check()});
+$('#card').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='ans'){e.preventDefault();check()}});
+$('#card').addEventListener('change',e=>{if(e.target.id==='spd'){speed=+e.target.value}});
+function check(){const c=content(steps[idx]),v=$('#ans').value;if(v==='')return;
+ if(+v===c.ans){done[idx]=true;fb=`✓ Exact : ${c.field} = ${c.ans}.`;attempts=0;render()}
+ else{attempts++;fb=`✗ Pas tout à fait.${attempts>=2?' Indice : '+c.hint:' Regardez les activités entourées.'}`;const f=$('#fb');f.className='fb ko';f.textContent=fb;$('#ans').select()}}
+$('#exo').addEventListener('change',e=>{exo=e.target.checked;stop();done.fill(false);fb='';go(0)});
+document.addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea'))return;
+ if(e.key==='ArrowRight'){const b=$('[data-act=next]');if(b&&!b.disabled){stop();go(idx+1)}}else if(e.key==='ArrowLeft'&&idx>0){stop();go(idx-1)}});
+render();
+</script>
+
+</body></html>
