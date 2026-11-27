@@ -2015,7 +2015,7 @@
       left: `
       <div class="page-content theory" style="justify-content:center;align-items:center;">
         <div class="cover-wrap"><img class="cover-logo" src="logo-ihec.png" alt="IHEC Carthage">
-          <div class="cover-crest">IH</div>
+          
           <h1>${COURSE_META.title}</h1>
           <h2>${COURSE_META.subtitle}</h2>
           <div class="cover-meta">${COURSE_META.institution} \u2014 ${COURSE_META.author}<br/>Ann\xE9e ${COURSE_META.year}</div>
