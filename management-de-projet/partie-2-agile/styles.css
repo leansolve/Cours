@@ -1,4 +1,3 @@
-.cover-logo{width:104px;height:104px;border-radius:16px;margin-bottom:8px;object-fit:cover}#topbar .brand img.crest{width:34px;height:34px;border-radius:8px;object-fit:cover;background:#152058}
 :root{
   --navy:#152058;
   --navy-light:#2a3a8c;
@@ -722,3 +721,7 @@ body{
 .xp-dots{display:flex;gap:6px}
 .xp-dot{width:11px;height:11px;border-radius:50%;border:0;background:#cfd3e3;cursor:pointer;padding:0}
 .xp-dot.on{background:var(--gold,#c7a35a);transform:scale(1.3)}
+
+.cover-logo{width:104px;height:104px;border-radius:16px;box-shadow:var(--shadow-soft);margin-bottom:8px;object-fit:cover}
+#topbar .brand img.crest{object-fit:cover;background:var(--navy)}
+.cover-priv{font-size:.68rem;color:#8a92aa;margin-top:6px;max-width:300px;line-height:1.3}

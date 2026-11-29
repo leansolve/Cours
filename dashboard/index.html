@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Tableau de bord — Statistiques des cours IHEC</title>
+<style>
+:root{--navy:#152058;--navy2:#2a3a8c;--gold:#c7a35a;--paper:#f6f3ec;--ink:#242424;--soft:#5b5b63;--green:#2f9e63;--red:#d1495b;--amber:#e0a030;--line:#e1dccd}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Segoe UI,sans-serif;background:var(--paper);color:var(--ink)}
+header{background:var(--navy);color:#fff;padding:14px 22px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header h1{font-size:1.05rem;margin:0;font-weight:700;letter-spacing:.2px}header small{opacity:.7}
+header .sp{flex:1}
+select,button,input{font:inherit}
+select{padding:6px 8px;border-radius:8px;border:1px solid #fff3;background:#ffffff14;color:#fff}
+select option{color:#000}
+.btn{background:var(--gold);color:#152058;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer}
+.btn.ghost{background:#ffffff1c;color:#fff}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+h2{font-size:1.02rem;margin:30px 0 10px;color:var(--navy);display:flex;align-items:center;gap:8px}
+h2::before{content:"";width:6px;height:18px;background:var(--gold);border-radius:3px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:1.7rem;color:var(--navy);line-height:1.1}
+.kpi span{font-size:.78rem;color:var(--soft)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow:auto}
+.card h3{margin:0 0 10px;font-size:.9rem;color:var(--navy)}
+table{border-collapse:collapse;width:100%;font-size:.82rem}
+th{text-align:left;font-weight:700;color:var(--soft);font-size:.72rem;text-transform:uppercase;letter-spacing:.4px;border-bottom:2px solid var(--line);padding:6px 8px;white-space:nowrap;cursor:pointer}
+td{padding:7px 8px;border-bottom:1px solid #eee9db;vertical-align:top}
+tr:hover td{background:#faf8f2}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:.82rem}
+.bar .lbl{width:210px;flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .tr{flex:1;background:#eceae0;border-radius:6px;height:16px;overflow:hidden}
+.bar .fi{height:100%;border-radius:6px}
+.bar .v{width:78px;text-align:right;flex:none;font-variant-numeric:tabular-nums;color:var(--soft)}
+.pill{display:inline-block;border-radius:99px;padding:1px 9px;font-size:.74rem;font-weight:700;color:#fff}
+.g{background:var(--green)}.r{background:var(--red)}.a{background:var(--amber)}.n{background:#9aa0b8}
+.muted{color:var(--soft);font-size:.8rem}
+#gate{position:fixed;inset:0;background:var(--navy);display:flex;align-items:center;justify-content:center;z-index:9;padding:16px}
+#gate .box{background:#fff;border-radius:16px;padding:26px;max-width:420px;width:100%}
+#gate h2{margin-top:0}
+#gate input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0 10px}
+#err{color:var(--red);font-size:.85rem;min-height:1.2em}
+.hist{display:flex;align-items:flex-end;gap:10px;height:150px;margin-top:6px}
+.hist div.c{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:.78rem}
+.hist .col{width:100%;border-radius:8px 8px 0 0;min-height:2px}
+.days{display:flex;align-items:flex-end;gap:3px;height:110px}
+.days i{flex:1;background:var(--navy2);border-radius:3px 3px 0 0;min-height:2px;position:relative}
+.legend{font-size:.76rem;color:var(--soft);margin-top:6px}
+.empty{padding:26px;text-align:center;color:var(--soft)}
+</style></head><body>
+
+<div id="gate"><div class="box">
+  <h2>Tableau de bord privé</h2>
+  <p class="muted">Statistiques anonymes d'usage des cours interactifs. Saisissez votre clé d'accès (celle définie dans le script Google).</p>
+  <input id="key" type="password" placeholder="Clé d'accès" autocomplete="off">
+  <input id="ep" placeholder="URL du script (…/exec) — si non préconfigurée" style="display:none">
+  <div id="err"></div>
+  <button class="btn" id="go">Ouvrir</button>
+  <button class="btn ghost" id="demo" style="background:#eceae0;color:#152058;margin-left:6px">Voir une démo</button>
+</div></div>
+
+<header>
+  <h1>Statistiques des cours <small>IHEC Carthage</small></h1><span class="sp"></span>
+  <select id="fCourse"></select><select id="fPart"></select>
+  <select id="fPeriod"><option value="all">Toute la période</option><option value="1">Aujourd'hui</option><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option></select>
+  <button class="btn ghost" id="reload">↻ Actualiser</button>
+  <button class="btn" id="csv">Exporter CSV</button>
+</header>
+<main id="main"></main>
+
+<script src="../analytics-config.js"></script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const COLS = ['ts','course','part','uid','sid','type','spread','chapter','label','ok','n','extra','dev'];
+let RAW = [], DEMO = false;
+
+// ---------- accès ----------
+const cfgEp = (window.IHEC_ANALYTICS && window.IHEC_ANALYTICS.endpoint) || localStorage.getItem('ihec-dash-ep') || '';
+if (!cfgEp) $('#ep').style.display = 'block';
+$('#key').value = sessionStorage.getItem('ihec-dash-key') || '';
+$('#go').onclick = () => load(true);
+$('#key').onkeydown = e => { if (e.key === 'Enter') load(true); };
+$('#demo').onclick = () => { DEMO = true; RAW = demoData(); $('#gate').style.display = 'none'; fillFilters(); render(); };
+$('#reload').onclick = () => DEMO ? (RAW = demoData(), render()) : load(false);
+
+async function load(first) {
+  const ep = cfgEp || $('#ep').value.trim();
+  const key = $('#key').value.trim();
+  if (!ep) { $('#err').textContent = "Indiquez l'URL du script Google."; return; }
+  $('#err').textContent = 'Chargement…';
+  try {
+    const r = await fetch(ep + (ep.includes('?') ? '&' : '?') + 'action=read&key=' + encodeURIComponent(key) + '&t=' + Date.now());
+    const j = await r.json();
+    if (!j.ok) { $('#err').textContent = j.error === 'cle' ? 'Clé incorrecte.' : 'Erreur du script.'; return; }
+    sessionStorage.setItem('ihec-dash-key', key); if (!cfgEp) localStorage.setItem('ihec-dash-ep', ep);
+    RAW = j.rows.map(r => { const o = {}; COLS.forEach((c, i) => o[c] = r[i]); return o; });
+    $('#gate').style.display = 'none';
+    if (first) fillFilters();
+    render();
+  } catch (e) { $('#err').textContent = 'Connexion impossible (URL du script ou déploiement « Tout le monde » ?).'; }
+}
+
+function fillFilters() {
+  const courses = [...new Set(RAW.map(r => r.course).filter(Boolean))];
+  $('#fCourse').innerHTML = '<option value="">Tous les cours</option>' + courses.map(c => `<option>${c}</option>`).join('');
+  fillParts();
+}
+function fillParts() {
+  const c = $('#fCourse').value;
+  const parts = [...new Set(RAW.filter(r => !c || r.course === c).map(r => r.part).filter(Boolean))];
+  $('#fPart').innerHTML = '<option value="">Toutes les parties</option>' + parts.map(c => `<option>${c}</option>`).join('');
+}
+$('#fCourse').onchange = () => { fillParts(); render(); };
+$('#fPart').onchange = render; $('#fPeriod').onchange = render;
+
+// ---------- utilitaires ----------
+const num = v => { const x = parseFloat(v); return isNaN(x) ? 0 : x; };
+const ex = r => { if (r._ex) return r._ex; try { r._ex = r.extra ? JSON.parse(r.extra) : {}; } catch (e) { r._ex = {}; } return r._ex; };
+const fmtT = s => s < 60 ? Math.round(s) + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + String(Math.round(s % 60)).padStart(2, '0') + ' s' : Math.floor(s / 3600) + ' h ' + String(Math.floor(s % 3600 / 60)).padStart(2, '0');
+const pct = (a, b) => b ? Math.round(100 * a / b) : null;
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const col = p => p == null ? '#9aa0b8' : p >= 75 ? 'var(--green)' : p >= 50 ? 'var(--amber)' : 'var(--red)';
+const cls = p => p == null ? 'n' : p >= 75 ? 'g' : p >= 50 ? 'a' : 'r';
+const short = (s, n = 90) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
+function bars(items, { max = 100, suffix = '%' } = {}) {
+  if (!items.length) return '<div class="empty">Pas encore de données.</div>';
+  return items.map(i => `<div class="bar"><span class="lbl" title="${esc(i.label)}">${esc(short(i.label, 34))}</span><span class="tr"><span class="fi" style="display:block;width:${Math.min(100, (i.v || 0) / max * 100)}%;background:${i.color || col(i.v)}"></span></span><span class="v">${i.text != null ? i.text : (i.v == null ? '—' : Math.round(i.v) + suffix)}</span></div>`).join('');
+}
+
+// ---------- calcul + rendu ----------
+function render() {
+  const c = $('#fCourse').value, p = $('#fPart').value, per = $('#fPeriod').value;
+  const since = per === 'all' ? 0 : (per === '1' ? new Date().setHours(0, 0, 0, 0) : Date.now() - per * 864e5);
+  const rows = RAW.filter(r => (!c || r.course === c) && (!p || r.part === p) && (!since || new Date(r.ts).getTime() >= since));
+  rows.sort((a, b) => a.ts < b.ts ? -1 : 1);
+  if (!rows.length) { $('#main').innerHTML = '<div class="empty">Aucune donnée pour ce filtre. Dès que des étudiants ouvriront le cours, les statistiques apparaîtront ici.</div>'; return; }
+
+  const byUid = {}; rows.forEach(r => (byUid[r.uid] = byUid[r.uid] || []).push(r));
+  const uids = Object.keys(byUid);
+  const sessions = new Set(rows.map(r => r.sid)).size;
+  const pageEv = rows.filter(r => r.type === 'page');
+  const totalActive = pageEv.reduce((s, r) => s + num(r.n), 0);
+  const totalClicks = pageEv.reduce((s, r) => s + num(ex(r).clicks), 0);
+
+  // réponses : première tentative par (étudiant, question)
+  const ans = rows.filter(r => r.type === 'answer');
+  const first = {}, attempts = {};
+  ans.forEach(r => { const k = r.uid + '|' + r.spread + '|' + r.label; attempts[k] = (attempts[k] || 0) + 1; if (!(k in first)) first[k] = r; });
+  const firstAns = Object.values(first);
+  const okFirst = firstAns.filter(r => num(r.ok) === 1).length;
+  const globalRate = pct(okFirst, firstAns.length);
+
+  // niveau par étudiant
+  const stu = uids.map(u => {
+    const R = byUid[u], fa = firstAns.filter(r => r.uid === u);
+    const views = new Set(R.filter(r => r.type === 'view' && r.spread !== 'cover').map(r => r.spread));
+    const act = R.filter(r => r.type === 'page').reduce((s, r) => s + num(r.n), 0);
+    const clk = R.filter(r => r.type === 'page').reduce((s, r) => s + num(ex(r).clicks), 0);
+    return { u, code: u.slice(-5).toUpperCase(), sessions: new Set(R.map(r => r.sid)).size, act, clk, pages: views.size, nAns: fa.length, rate: pct(fa.filter(r => num(r.ok) === 1).length, fa.length), last: R[R.length - 1].ts };
+  });
+  const withAns = stu.filter(s => s.rate != null);
+  const bands = [
+    { k: 'À renforcer', t: '< 40 %', f: s => s.rate < 40, c: 'var(--red)' },
+    { k: 'Moyen', t: '40–59 %', f: s => s.rate >= 40 && s.rate < 60, c: 'var(--amber)' },
+    { k: 'Bon', t: '60–79 %', f: s => s.rate >= 60 && s.rate < 80, c: '#7bbf63' },
+    { k: 'Très bon', t: '≥ 80 %', f: s => s.rate >= 80, c: 'var(--green)' }
+  ].map(b => ({ ...b, n: withAns.filter(b.f).length }));
+  const maxB = Math.max(1, ...bands.map(b => b.n));
+
+  // chapitres
+  const chOrder = []; rows.forEach(r => { if (r.chapter && !chOrder.includes(r.chapter)) chOrder.push(r.chapter); });
+  const chap = chOrder.map(ch => { const a = firstAns.filter(r => r.chapter === ch); return { label: ch, v: pct(a.filter(r => num(r.ok) === 1).length, a.length), n: a.length }; }).filter(x => x.n);
+
+  // questions
+  const qMap = {};
+  ans.forEach(r => { const k = r.spread + '|' + r.label; (qMap[k] = qMap[k] || []).push(r); });
+  const qs = Object.values(qMap).map(list => {
+    const f = list.filter(r => first[r.uid + '|' + r.spread + '|' + r.label] === r);
+    const ko = f.filter(r => num(r.ok) !== 1), wr = {};
+    ko.forEach(r => { const t = ex(r).choiceText || ('choix ' + ex(r).choice); wr[t] = (wr[t] || 0) + 1; });
+    const top = Object.entries(wr).sort((a, b) => b[1] - a[1])[0];
+    const retry = list.length - f.length;
+    return { id: list[0].spread, ch: list[0].chapter, q: list[0].label, kind: ex(list[0]).kind, n: f.length, rate: pct(f.filter(r => num(r.ok) === 1).length, f.length), wrong: top ? top[0] + ' (' + top[1] + ')' : '—', retry };
+  }).sort((a, b) => (a.rate ?? 101) - (b.rate ?? 101));
+
+  // pages
+  const vMap = {};
+  rows.filter(r => r.type === 'view').forEach(r => { (vMap[r.spread] = vMap[r.spread] || { id: r.spread, title: r.label, ch: r.chapter, u: new Set(), views: 0 }); vMap[r.spread].u.add(r.uid); vMap[r.spread].views++; });
+  pageEv.forEach(r => { const o = vMap[r.spread]; if (o) { o.t = (o.t || 0) + num(r.n); o.c = (o.c || 0) + num(ex(r).clicks); o.np = (o.np || 0) + 1; } });
+  const lastSeen = {}; stu.forEach(s => { const v = byUid[s.u].filter(r => r.type === 'view'); if (v.length) { const id = v[v.length - 1].spread; lastSeen[id] = (lastSeen[id] || 0) + 1; } });
+  const pages = Object.values(vMap).map(o => ({ ...o, reach: pct(o.u.size, uids.length), avgT: o.np ? o.t / o.np : 0, avgC: o.np ? o.c / o.np : 0, stop: lastSeen[o.id] || 0 }));
+
+  // outils interactifs
+  const toolEv = rows.filter(r => r.type === 'tool');
+  const tMap = {}; toolEv.forEach(r => { const k = r.spread; (tMap[k] = tMap[k] || { id: k, ch: r.chapter, n: 0, ok: 0, ko: 0, u: new Set() }); const o = tMap[k]; o.n++; o.u.add(r.uid); if (r.ok !== '' && r.ok != null) (num(r.ok) === 1 ? o.ok++ : o.ko++); });
+  const tools = Object.values(tMap).map(o => ({ ...o, rate: pct(o.ok, o.ok + o.ko) })).sort((a, b) => b.n - a.n);
+  const pageTitle = id => (vMap[id] && vMap[id].title) || id;
+
+  // quiz final
+  const qd = rows.filter(r => r.type === 'quiz_done');
+  const bestQuiz = {}; qd.forEach(r => { bestQuiz[r.uid] = Math.max(bestQuiz[r.uid] || 0, num(r.n)); });
+  const qv = Object.values(bestQuiz);
+
+  // activité par jour
+  const dMap = {}; rows.forEach(r => { const d = String(r.ts).slice(0, 10); (dMap[d] = dMap[d] || new Set()).add(r.uid); });
+  const days = Object.keys(dMap).sort(); const maxD = Math.max(...days.map(d => dMap[d].size));
+
+  $('#main').innerHTML = `
+  <div class="kpis">
+    <div class="kpi"><b>${uids.length}</b><span>étudiants distincts (anonymes)</span></div>
+    <div class="kpi"><b>${sessions}</b><span>sessions de travail</span></div>
+    <div class="kpi"><b>${fmtT(totalActive / uids.length)}</b><span>temps actif moyen / étudiant</span></div>
+    <div class="kpi"><b>${Math.round(totalClicks / uids.length)}</b><span>clics moyens / étudiant</span></div>
+    <div class="kpi"><b>${globalRate == null ? '—' : globalRate + ' %'}</b><span>réussite 1ère tentative (${firstAns.length} réponses)</span></div>
+    <div class="kpi"><b>${qv.length ? Math.round(avg(qv)) + ' %' : '—'}</b><span>score moyen au quiz final (${qv.length} étudiants)</span></div>
+  </div>
+
+  <h2>Niveau des étudiants</h2>
+  <div class="grid2">
+    <div class="card"><h3>Répartition par niveau (taux de réussite à la 1ère tentative)</h3>
+      <div class="hist">${bands.map(b => `<div class="c"><b>${b.n}</b><div class="col" style="height:${b.n / maxB * 100}%;background:${b.c}"></div></div>`).join('')}</div>
+      <div class="hist" style="height:auto;margin-top:4px">${bands.map(b => `<div class="c" style="font-size:.74rem;text-align:center"><b>${b.k}</b><span class="muted">${b.t}</span></div>`).join('')}</div>
+      <div class="legend">${withAns.length} étudiant(s) ayant répondu à au moins une question ; ${uids.length - withAns.length} sans réponse.</div></div>
+    <div class="card"><h3>Maîtrise par chapitre</h3>${bars(chap)}<div class="legend">Vert ≥ 75 % · orange 50–74 % · rouge &lt; 50 %</div></div>
+  </div>
+
+  <h2>Notions les moins maîtrisées</h2>
+  <div class="card"><table><thead><tr><th>Question</th><th>Chapitre</th><th>Type</th><th>Étudiants</th><th>Réussite</th><th>Réponse fausse la plus choisie</th><th>Reprises</th></tr></thead><tbody>
+  ${qs.map(q => `<tr><td>${esc(short(q.q, 130))}</td><td>${esc(short(q.ch, 30))}</td><td>${q.kind === 'quiz' ? 'Quiz final' : 'Vérification'}</td><td>${q.n}</td><td><span class="pill ${cls(q.rate)}">${q.rate == null ? '—' : q.rate + ' %'}</span></td><td class="muted">${esc(short(q.wrong, 80))}</td><td>${q.retry}</td></tr>`).join('') || '<tr><td colspan=7 class="empty">Aucune réponse enregistrée.</td></tr>'}
+  </tbody></table></div>
+
+  <h2>Utilisation du support, page par page</h2>
+  <div class="card"><table><thead><tr><th>Page</th><th>Chapitre</th><th>Étudiants (%)</th><th>Temps actif moyen</th><th>Clics moyens</th><th>Arrêt ici</th></tr></thead><tbody>
+  ${pages.map(o => `<tr><td>${esc(short(o.title || o.id, 60))}</td><td class="muted">${esc(short(o.ch, 26))}</td><td>${o.u.size} <span class="muted">(${o.reach} %)</span></td><td>${fmtT(o.avgT)}</td><td>${o.avgC.toFixed(1)}</td><td>${o.stop || ''}</td></tr>`).join('')}
+  </tbody></table><div class="legend">« Arrêt ici » = dernière page consultée par l'étudiant (point d'abandon). Le temps actif exclut l'inactivité (&gt; 45 s sans action) et les onglets masqués.</div></div>
+
+  <div class="grid2">
+    <div class="card"><h3>Outils interactifs (manipulations)</h3><table><thead><tr><th>Outil</th><th>Étudiants</th><th>Actions</th><th>Réussite</th></tr></thead><tbody>
+    ${tools.map(o => `<tr><td>${esc(short(pageTitle(o.id), 46))}</td><td>${o.u.size}</td><td>${o.n}</td><td>${o.rate == null ? '<span class="muted">—</span>' : `<span class="pill ${cls(o.rate)}">${o.rate} %</span>`}</td></tr>`).join('') || '<tr><td colspan=4 class="empty">Aucune interaction.</td></tr>'}
+    </tbody></table></div>
+    <div class="card"><h3>Étudiants actifs par jour</h3><div class="days">${days.map(d => `<i title="${d} : ${dMap[d].size}" style="height:${dMap[d].size / maxD * 100}%"></i>`).join('')}</div><div class="legend">${days[0]} → ${days[days.length - 1]} · pic : ${maxD} étudiant(s)</div></div>
+  </div>
+
+  <h2>Étudiants (codes anonymes)</h2>
+  <div class="card"><table id="stuT"><thead><tr><th>Code</th><th>Sessions</th><th>Temps actif</th><th>Clics</th><th>Pages vues</th><th>Réponses</th><th>Réussite</th><th>Dernière activité</th></tr></thead><tbody>
+  ${stu.sort((a, b) => (a.rate ?? -1) - (b.rate ?? -1)).map(s => `<tr><td><code>${s.code}</code></td><td>${s.sessions}</td><td>${fmtT(s.act)}</td><td>${s.clk}</td><td>${s.pages}</td><td>${s.nAns}</td><td>${s.rate == null ? '—' : `<span class="pill ${cls(s.rate)}">${s.rate} %</span>`}</td><td class="muted">${String(s.last).slice(0, 16).replace('T', ' ')}</td></tr>`).join('')}
+  </tbody></table><div class="legend">Aucun nom n'est collecté : chaque code correspond à un navigateur. Un même étudiant qui change d'appareil apparaît sous deux codes.</div></div>`;
+  window.__rows = rows;
+}
+
+// ---------- export CSV ----------
+$('#csv').onclick = () => {
+  const rows = window.__rows || RAW;
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csv = '﻿' + COLS.join(';') + '\n' + rows.map(r => COLS.map(c => q(r[c])).join(';')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'statistiques-cours.csv'; a.click();
+};
+
+// ---------- démo ----------
+function demoData() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const chapters = ['Introduction', 'Cycle de vie', 'Parties prenantes', 'Planification', 'Risques'];
+  const spreads = []; chapters.forEach((c, ci) => { for (let k = 0; k < 3; k++) spreads.push({ id: 'c' + (ci + 1) + 's' + (k + 1), title: c + ' — page ' + (k + 1), ch: c }); });
+  const Q = spreads.filter((_, i) => i % 2 === 0).map((s, i) => ({ ...s, q: 'Question de vérification ' + (i + 1) + ' sur « ' + s.title + ' »', hard: i % 4 === 3 ? 0.35 : 0.75, opts: ['Bonne réponse', 'Distracteur A', 'Distracteur B'] }));
+  const out = [], t0 = Date.now() - 6 * 864e5;
+  for (let u = 0; u < 34; u++) {
+    const uid = 'udemo' + String(u).padStart(4, '0'), skill = 0.35 + rnd() * 0.6;
+    const nS = 1 + Math.floor(rnd() * 3);
+    for (let s = 0; s < nS; s++) {
+      const sid = 's' + u + '-' + s; let ts = t0 + rnd() * 6 * 864e5;
+      const ev = (type, o) => { ts += 2000 + rnd() * 20000; out.push({ ts: new Date(ts).toISOString(), course: 'project-management', part: 'partie-1', uid, sid, type, spread: '', chapter: '', label: '', ok: '', n: '', extra: '', dev: rnd() < .3 ? 'mobile' : 'desktop', ...o }); };
+      ev('session_start', {});
+      const upTo = Math.floor(spreads.length * (0.3 + rnd() * 0.7));
+      for (let i = 0; i < upTo; i++) {
+        const sp = spreads[i]; ev('view', { spread: sp.id, chapter: sp.ch, label: sp.title });
+        const q = Q.find(x => x.id === sp.id);
+        if (q) { const ok = rnd() < q.hard * (0.5 + skill / 1.3); ev('answer', { spread: sp.id, chapter: sp.ch, label: q.q, ok: ok ? 1 : 0, n: 1, extra: JSON.stringify({ kind: 'checkpoint', choice: ok ? 0 : 1 + Math.floor(rnd() * 2), choiceText: ok ? q.opts[0] : q.opts[1 + Math.floor(rnd() * 2)] }) }); }
+        if (rnd() < .3) ev('tool', { spread: sp.id, chapter: sp.ch, label: 'Bien classé', ok: rnd() < skill ? 1 : 0 });
+        ev('page', { spread: sp.id, chapter: sp.ch, label: sp.title, n: Math.round(20 + rnd() * 140), extra: JSON.stringify({ clicks: Math.floor(rnd() * 14), total: 120 }) });
+      }
+      if (rnd() < .5) ev('quiz_done', { spread: 'quiz', chapter: 'Quiz final', n: Math.round(skill * 100 - 10 + rnd() * 20) });
+      ev('session_end', { n: 600 });
+    }
+  }
+  return out.sort((a, b) => a.ts < b.ts ? -1 : 1);
+}
+</script></body></html>
